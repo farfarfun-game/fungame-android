@@ -1,0 +1,41 @@
+name: Android Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - id: v
+        run: |
+          ver="${GITHUB_REF_NAME#v}"
+          IFS=. read -r a b c <<< "${ver%%-*}"
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          echo "code=$((a*10000 + b*100 + c))" >> "$GITHUB_OUTPUT"
+      - name: Restore release keystore
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KS_KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          test -n "$KS_B64" || { echo "ANDROID_KEYSTORE_BASE64 is required for release" >&2; exit 1; }
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          {
+            echo "FUNGAME_KEYSTORE_FILE=$RUNNER_TEMP/release.jks"
+            echo "FUNGAME_KEYSTORE_PASSWORD=$KS_PASS"
+            echo "FUNGAME_KEYSTORE_ALIAS=$KS_ALIAS"
+            echo "FUNGAME_KEY_PASSWORD=${KS_KEY_PASS:-$KS_PASS}"
+          } >> "$GITHUB_ENV"
+      - run: ./gradlew test assembleRelease -PappVersion=${{ steps.v.outputs.version }} -PappVersionCode=${{ steps.v.outputs.code }}

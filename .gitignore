@@ -1,0 +1,11 @@
+.gradle/
+build/
+app/build/
+local.properties
+*.jks
+*.keystore
+keystore.properties
+app/src/main/res/xml/network_security_config.xml
+*.log
+.DS_Store
+.idea/
