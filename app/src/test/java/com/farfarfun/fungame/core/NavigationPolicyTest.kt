@@ -73,4 +73,13 @@ class NavigationPolicyTest {
         assertEquals(NavDecision.BLOCK, p.decide("https://id.farfarfun.com@evil.test/login"))
         assertEquals(NavDecision.BLOCK, p.decide("https://evil.test@id.farfarfun.com/login"))
     }
+
+    @Test fun offlineAssetOriginAllowedOnlyInOfflineMode() {
+        val onlinePolicy = NavigationPolicy(ServerAddress.parse("https://fungame.farfarfun.com")!!, offlineMode = false)
+        val offlinePolicy = NavigationPolicy(ServerAddress.parse("https://fungame.farfarfun.com")!!, offlineMode = true)
+        assertEquals(NavDecision.EXTERNAL, onlinePolicy.decide("https://appassets.androidplatform.net/offline"))
+        assertEquals(NavDecision.ALLOW, offlinePolicy.decide("https://appassets.androidplatform.net/offline"))
+        assertEquals(NavDecision.ALLOW, offlinePolicy.decide("https://appassets.androidplatform.net/wasm/fungame_core.wasm"))
+        assertEquals(NavDecision.EXTERNAL, offlinePolicy.decide("http://appassets.androidplatform.net/offline"))
+    }
 }

@@ -72,6 +72,20 @@ android {
         buildConfig = true
     }
 
+    flavorDimensions += "mode"
+    productFlavors {
+        create("online") {
+            dimension = "mode"
+            buildConfigField("boolean", "OFFLINE_MODE", "false")
+        }
+        create("offline") {
+            dimension = "mode"
+            applicationIdSuffix = ".offline"
+            versionNameSuffix = "-offline"
+            buildConfigField("boolean", "OFFLINE_MODE", "true")
+        }
+    }
+
     signingConfigs {
         if (hasReleaseKey) {
             create("release") {
@@ -106,6 +120,7 @@ android {
 
 dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
+    implementation("androidx.webkit:webkit:1.12.1")
 
     testImplementation("junit:junit:4.13.2")
 }

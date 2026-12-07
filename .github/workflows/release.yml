@@ -20,17 +20,37 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - id: v
         run: |
-          ver="${GITHUB_REF_NAME#v}"
-          ver="${ver:-0.1.0}"
+          if [[ "${GITHUB_REF_NAME}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+            ver="${GITHUB_REF_NAME#v}"
+            tag="${GITHUB_REF_NAME}"
+          else
+            ver="$(tr -d '[:space:]' < VERSION 2>/dev/null || echo '0.1.0')"
+            tag="v${ver}"
+          fi
           IFS=. read -r a b c <<< "${ver%%-*}"
+          a="${a:-0}"; b="${b:-1}"; c="${c:-0}"
+          code=$((a*10000 + b*100 + c))
+          if [ "$code" -lt 1 ]; then code=1; fi
           echo "version=$ver" >> "$GITHUB_OUTPUT"
-          echo "code=$((a*10000 + b*100 + c))" >> "$GITHUB_OUTPUT"
-      - name: Download Rust native arm64-v8a .so from public fungame-core-releases (if published)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+      - name: Download Rust native arm64-v8a .so and offline web-dist from public fungame-core-releases
         run: |
           mkdir -p app/src/main/jniLibs/arm64-v8a
           curl -fsSL https://github.com/farfarfun-game/fungame-core-releases/releases/latest/download/libfungame_core-android-arm64.so \
             -o app/src/main/jniLibs/arm64-v8a/libfungame_core.so || rm -f app/src/main/jniLibs/arm64-v8a/libfungame_core.so
-      - name: Build signed Release APK or Debug APK fallback
+
+          mkdir -p app/src/offline/assets/web
+          if curl -fsSL https://github.com/farfarfun-game/fungame-core-releases/releases/latest/download/fungame-web-dist.tar.gz \
+            -o "$RUNNER_TEMP/fungame-web-dist.tar.gz"; then
+            tar -xzf "$RUNNER_TEMP/fungame-web-dist.tar.gz" -C app/src/offline/assets/web
+            echo "Unpacked offline web-dist:"
+            ls -lh app/src/offline/assets/web/ app/src/offline/assets/web/wasm/ app/src/offline/assets/web/offline/
+          else
+            echo "::warning::fungame-web-dist.tar.gz not yet published in fungame-core-releases; writing fallback placeholder"
+            echo "<!doctype html><html><body><h1>FunGame Offline Bundle Pending</h1></body></html>" > app/src/offline/assets/web/index.html
+          fi
+      - name: Build signed Online + Offline Release APKs (or Debug fallback)
         env:
           KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -38,25 +58,42 @@ jobs:
           KS_KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           mkdir -p release-assets
+          TAG="${{ steps.v.outputs.tag }}"
           if [ -n "$KS_B64" ]; then
             echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
             export FUNGAME_KEYSTORE_FILE="$RUNNER_TEMP/release.jks"
             export FUNGAME_KEYSTORE_PASSWORD="$KS_PASS"
-            export FUNGAME_KEYSTORE_ALIAS="$KS_ALIAS"
+            export FUNGAME_KEY_ALIAS="$KS_ALIAS"
             export FUNGAME_KEY_PASSWORD="${KS_KEY_PASS:-$KS_PASS}"
-            ./gradlew test assembleRelease -PappVersion=${{ steps.v.outputs.version }} -PappVersionCode=${{ steps.v.outputs.code }}
-            cp app/build/outputs/apk/release/*.apk "release-assets/fungame-android-release-${GITHUB_REF_NAME}.apk"
+            ./gradlew testOnlineDebugUnitTest testOfflineDebugUnitTest assembleOnlineRelease assembleOfflineRelease \
+              -PappVersion=${{ steps.v.outputs.version }} \
+              -PappVersionCode=${{ steps.v.outputs.code }}
+            cp app/build/outputs/apk/online/release/*.apk "release-assets/fungame-android-online-release-${TAG}.apk"
+            cp app/build/outputs/apk/offline/release/*.apk "release-assets/fungame-android-offline-release-${TAG}.apk"
           else
-            echo "::warning::ANDROID_KEYSTORE_BASE64 not set; building unsigned debug APK for preview"
-            ./gradlew test assembleDebug -PappVersion=${{ steps.v.outputs.version }} -PappVersionCode=${{ steps.v.outputs.code }}
-            cp app/build/outputs/apk/debug/*.apk "release-assets/fungame-android-debug-${GITHUB_REF_NAME}.apk"
+            echo "::warning::ANDROID_KEYSTORE_BASE64 not set; building debug APKs for preview"
+            ./gradlew testOnlineDebugUnitTest testOfflineDebugUnitTest assembleOnlineDebug assembleOfflineDebug \
+              -PappVersion=${{ steps.v.outputs.version }} \
+              -PappVersionCode=${{ steps.v.outputs.code }}
+            cp app/build/outputs/apk/online/debug/*.apk "release-assets/fungame-android-online-debug-${TAG}.apk"
+            cp app/build/outputs/apk/offline/debug/*.apk "release-assets/fungame-android-offline-debug-${TAG}.apk"
           fi
           (cd release-assets && sha256sum * > SHA256SUMS.txt)
+          ls -lh release-assets/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apks
+          path: release-assets/
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" release-assets/* \
-            --title "${GITHUB_REF_NAME}" \
-            --notes "FunGame Android APK (${GITHUB_REF_NAME})."
+          TAG="${GITHUB_REF_NAME}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber
+          else
+            gh release create "$TAG" release-assets/* \
+              --title "$TAG" \
+              --notes "FunGame Android Online & Offline Signed APKs (${TAG}). Offline APK bundles full web UI + Rust/Wasm core + 20 local levels for zero-latency play."
+          fi
