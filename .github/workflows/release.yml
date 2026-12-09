@@ -34,12 +34,8 @@ jobs:
           echo "version=$ver" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "code=$code" >> "$GITHUB_OUTPUT"
-      - name: Download Rust native arm64-v8a .so and bundled web-dist from public fungame-core-releases
+      - name: Download bundled web-dist from public fungame-core-releases
         run: |
-          mkdir -p app/src/main/jniLibs/arm64-v8a
-          curl -fsSL https://github.com/farfarfun-game/fungame-core-releases/releases/latest/download/libfungame_core-android-arm64.so \
-            -o app/src/main/jniLibs/arm64-v8a/libfungame_core.so || rm -f app/src/main/jniLibs/arm64-v8a/libfungame_core.so
-
           rm -rf app/src/bundled/assets/web
           mkdir -p app/src/bundled/assets/web
           if curl -fsSL https://github.com/farfarfun-game/fungame-core-releases/releases/latest/download/fungame-web-dist.tar.gz \
