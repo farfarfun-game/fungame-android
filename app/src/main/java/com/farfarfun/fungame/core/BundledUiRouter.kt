@@ -15,10 +15,10 @@ sealed class BundledRoute {
  *
  * - `cloud` flavor (`bundledUi = false, offlineOnly = false`): always returns [BundledRoute.PassThrough].
  * - `bundled` flavor (`bundledUi = true, offlineOnly = false`): serves same-origin `GET`/`HEAD`
- *   UI/JS/CSS/Wasm/JSON requests from APK `assets/web/`, while letting `/api/*`, non-GET/HEAD
+ *   UI/JS/CSS/Wasm/JSON requests from APK `assets/web/`, while letting `/api/...`, non-GET/HEAD
  *   methods, and cross-origin requests (such as Casdoor OIDC) pass straight through over native HTTPS.
  * - `offline` flavor (`bundledUi = true, offlineOnly = true`): serves same-origin `GET`/`HEAD`
- *   bundled assets locally while blocking all `/api/*`, non-GET/HEAD, and cross-origin requests
+ *   bundled assets locally while blocking all `/api/...`, non-GET/HEAD, and cross-origin requests
  *   with [BundledRoute.OfflineBlocked] (zero cloud dependency).
  */
 object BundledUiRouter {

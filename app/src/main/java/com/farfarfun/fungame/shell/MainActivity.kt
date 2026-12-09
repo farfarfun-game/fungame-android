@@ -26,9 +26,9 @@ import java.io.IOException
  * 单 Activity:全屏 WebView，统一运行在云端同源地址 `server.origin`。
  * - `cloud` 变体（UI 云端 + API 云端）：所有请求直连云端服务。
  * - `bundled` 变体（UI 打包 + API 云端）：同源非 `/api` 的 `GET`/`HEAD` 请求直接从 APK `assets/web/`
- *   零延迟响应，`/api/*` 与 Casdoor OIDC 原生透传 HTTPS。
+ *   零延迟响应，`/api/...` 与 Casdoor OIDC 原生透传 HTTPS。
  * - `offline` 变体（完全离线版）：入口直达 `/offline`，内置完整 UI + Wasm + 离线活动包，
- *   注入 `window.__FUNGAME_OFFLINE__ = true`，所有 `/api/*` 与跨域请求返回本地 503，零云端依赖。
+ *   注入 `window.__FUNGAME_OFFLINE__ = true`，所有 `/api/...` 与跨域请求返回本地 503，零云端依赖。
  */
 class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
