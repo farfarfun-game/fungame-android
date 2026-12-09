@@ -15,4 +15,10 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
-      - run: ./gradlew test assembleDebug
+      - name: Ensure bundled web assets placeholder
+        run: |
+          if [ ! -f app/src/bundled/assets/web/index.html ]; then
+            mkdir -p app/src/bundled/assets/web
+            echo "<!doctype html><html><body><h1>FunGame Bundled UI CI Placeholder</h1></body></html>" > app/src/bundled/assets/web/index.html
+          fi
+      - run: ./gradlew testCloudDebugUnitTest testBundledDebugUnitTest testOfflineDebugUnitTest assembleCloudDebug assembleBundledDebug assembleOfflineDebug

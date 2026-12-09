@@ -27,7 +27,15 @@ class ServerAddressTest {
         assertEquals("https", a.scheme)
         assertEquals("example.com", a.host)
         assertEquals(443, a.effectivePort)
+        assertEquals("https://example.com", a.origin)
         assertEquals("https://example.com/app/", a.startUrl)
+    }
+
+    @Test fun originNeverHasTrailingSlash() {
+        assertEquals("http://192.168.1.10", ok("192.168.1.10").origin)
+        assertEquals("http://10.0.0.5:8080", ok("10.0.0.5:8080").origin)
+        assertEquals("https://fungame.farfarfun.com", ok("https://fungame.farfarfun.com/").origin)
+        assertEquals("http://[::1]:8080", ok("http://[::1]:8080/app/").origin)
     }
 
     @Test fun hostnameWithoutScheme() {

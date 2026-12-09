@@ -3,7 +3,6 @@ package com.farfarfun.fungame.shell
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Intent
-import android.content.res.AssetManager
 import android.net.Uri
 import android.os.Bundle
 import android.webkit.RenderProcessGoneDetail
@@ -14,20 +13,27 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
-import androidx.webkit.WebViewAssetLoader
 import com.farfarfun.fungame.BuildConfig
+import com.farfarfun.fungame.core.BundledRoute
+import com.farfarfun.fungame.core.BundledUiRouter
 import com.farfarfun.fungame.core.NavDecision
 import com.farfarfun.fungame.core.NavigationPolicy
 import com.farfarfun.fungame.core.ServerAddress
+import java.io.ByteArrayInputStream
 import java.io.IOException
-import java.util.Locale
 
-/** 单 Activity:全屏 WebView；在线版加载远端服务，离线版通过 WebViewAssetLoader 零延迟加载本地打包前端 + Rust/Wasm 内核。 */
+/**
+ * 单 Activity:全屏 WebView，统一运行在云端同源地址 `server.origin`。
+ * - `cloud` 变体（UI 云端 + API 云端）：所有请求直连云端服务。
+ * - `bundled` 变体（UI 打包 + API 云端）：同源非 `/api` 的 `GET`/`HEAD` 请求直接从 APK `assets/web/`
+ *   零延迟响应，`/api/*` 与 Casdoor OIDC 原生透传 HTTPS。
+ * - `offline` 变体（完全离线版）：入口直达 `/offline`，内置完整 UI + Wasm + 离线活动包，
+ *   注入 `window.__FUNGAME_OFFLINE__ = true`，所有 `/api/*` 与跨域请求返回本地 503，零云端依赖。
+ */
 class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private lateinit var server: ServerAddress
     private lateinit var policy: NavigationPolicy
-    private var assetLoader: WebViewAssetLoader? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -36,14 +42,7 @@ class MainActivity : AppCompatActivity() {
         server = requireNotNull(ServerAddress.parse(BuildConfig.SERVER_ADDRESS)) {
             "Invalid fungameServer: ${BuildConfig.SERVER_ADDRESS}"
         }
-        val offlineMode = BuildConfig.OFFLINE_MODE
-        policy = NavigationPolicy(server, offlineMode = offlineMode)
-        if (offlineMode) {
-            assetLoader = WebViewAssetLoader.Builder()
-                .setDomain(NavigationPolicy.OFFLINE_HOST)
-                .addPathHandler("/", OfflineWebAssetPathHandler(assets))
-                .build()
-        }
+        policy = NavigationPolicy(server, offlineOnly = BuildConfig.OFFLINE_ONLY)
 
         webView = WebView(this)
         setContentView(webView)
@@ -51,7 +50,7 @@ class MainActivity : AppCompatActivity() {
             javaScriptEnabled = true
             domStorageEnabled = true
             cacheMode = WebSettings.LOAD_DEFAULT
-            // 安全基线:不读本地文件/content(离线包统一走 HTTPS 虚拟域 WebViewAssetLoader)
+            // 安全基线:不读本地文件/content(本地UI包与离线包均通过 shouldInterceptRequest 同源安全映射)
             allowFileAccess = false
             allowContentAccess = false
             @Suppress("DEPRECATION")
@@ -65,8 +64,25 @@ class MainActivity : AppCompatActivity() {
                 view: WebView,
                 request: WebResourceRequest,
             ): WebResourceResponse? {
-                val loader = assetLoader ?: return super.shouldInterceptRequest(view, request)
-                return loader.shouldInterceptRequest(request.url)
+                val method = request.method ?: "GET"
+                return when (
+                    val route = BundledUiRouter.decide(
+                        url = request.url.toString(),
+                        method = method,
+                        server = server,
+                        bundledUi = BuildConfig.BUNDLED_UI,
+                        offlineOnly = BuildConfig.OFFLINE_ONLY,
+                    )
+                ) {
+                    BundledRoute.PassThrough -> super.shouldInterceptRequest(view, request)
+                    BundledRoute.NotFound -> notFoundResponse()
+                    BundledRoute.OfflineBlocked -> offlineBlockedResponse()
+                    is BundledRoute.ServeAsset -> serveBundledAsset(
+                        assetPath = route.assetPath,
+                        fallbackToIndex = route.fallbackToIndex,
+                        isHead = method.equals("HEAD", ignoreCase = true),
+                    )
+                }
             }
 
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
@@ -87,12 +103,16 @@ class MainActivity : AppCompatActivity() {
                 if (webView.canGoBack()) webView.goBack() else finish()
             }
         })
-        val startUrl = if (offlineMode) {
-            "https://${NavigationPolicy.OFFLINE_HOST}/offline"
+        val initialUrl = if (BuildConfig.OFFLINE_ONLY) {
+            "${server.origin}/offline"
         } else {
             server.startUrl
         }
-        if (savedInstanceState == null) webView.loadUrl(startUrl) else webView.restoreState(savedInstanceState)
+        if (savedInstanceState == null) {
+            webView.loadUrl(initialUrl)
+        } else {
+            webView.restoreState(savedInstanceState)
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -112,63 +132,66 @@ class MainActivity : AppCompatActivity() {
             // 没有可处理的应用:忽略
         }
     }
-}
 
-/**
- * Serves bundled SPA + Wasm + offline JSON assets from `assets/web/` under
- * `https://appassets.androidplatform.net/`, with explicit `application/wasm`
- * MIME type and SPA fallback to `index.html`.
- */
-private class OfflineWebAssetPathHandler(
-    private val assets: AssetManager,
-) : WebViewAssetLoader.PathHandler {
-    override fun handle(path: String): WebResourceResponse? {
-        val cleaned = path.trimStart('/').ifEmpty { "index.html" }
-        // Guard against directory traversal
-        if (cleaned.contains("..")) return null
-        val candidate = "web/$cleaned"
-        val stream = try {
-            assets.open(candidate)
-        } catch (_: IOException) {
-            // SPA route fallback (e.g. /offline, /play-level) when request has no file extension
-            val lastSegment = cleaned.substringAfterLast('/')
-            if (!lastSegment.contains('.')) {
-                try {
-                    return WebResourceResponse("text/html", "utf-8", assets.open("web/index.html"))
-                } catch (_: IOException) {
-                    return null
-                }
-            }
-            return null
-        }
-        val mime = guessMimeType(cleaned)
-        val encoding = if (mime.startsWith("text/") || mime == "application/javascript" || mime == "application/json" || mime == "image/svg+xml") {
-            "utf-8"
+    private fun notFoundResponse(): WebResourceResponse =
+        WebResourceResponse(
+            "text/plain",
+            "utf-8",
+            404,
+            "Not Found",
+            emptyMap(),
+            ByteArrayInputStream(ByteArray(0)),
+        )
+
+    private fun offlineBlockedResponse(): WebResourceResponse =
+        WebResourceResponse(
+            "application/json",
+            "utf-8",
+            503,
+            "Service Unavailable",
+            mapOf("Cache-Control" to "no-store"),
+            ByteArrayInputStream("{\"detail\":\"Offline edition\"}".toByteArray(Charsets.UTF_8)),
+        )
+
+    private fun cacheControlFor(assetPath: String): String =
+        if (assetPath.startsWith("web/assets/")) {
+            "public, max-age=31536000, immutable"
         } else {
-            null
+            "no-cache"
         }
-        return WebResourceResponse(mime, encoding, stream)
-    }
 
-    private fun guessMimeType(path: String): String {
-        val ext = path.substringAfterLast('.', "").lowercase(Locale.ROOT)
-        return when (ext) {
-            "html", "htm" -> "text/html"
-            "js", "mjs" -> "application/javascript"
-            "css" -> "text/css"
-            "json" -> "application/json"
-            "wasm" -> "application/wasm"
-            "svg" -> "image/svg+xml"
-            "png" -> "image/png"
-            "jpg", "jpeg" -> "image/jpeg"
-            "webp" -> "image/webp"
-            "ico" -> "image/x-icon"
-            "woff2" -> "font/woff2"
-            "woff" -> "font/woff"
-            "mp3" -> "audio/mpeg"
-            "ogg" -> "audio/ogg"
-            "wav" -> "audio/wav"
-            else -> "application/octet-stream"
+    private fun serveBundledAsset(
+        assetPath: String,
+        fallbackToIndex: Boolean,
+        isHead: Boolean,
+    ): WebResourceResponse {
+        val opened = try {
+            assetPath to assets.open(assetPath)
+        } catch (_: IOException) {
+            if (fallbackToIndex) {
+                try {
+                    "web/index.html" to assets.open("web/index.html")
+                } catch (_: IOException) {
+                    return notFoundResponse()
+                }
+            } else {
+                return notFoundResponse()
+            }
         }
+        val (resolvedPath, stream) = opened
+        val mime = BundledUiRouter.guessMimeType(resolvedPath)
+        val encoding = if (BundledUiRouter.isTextMime(mime)) "utf-8" else null
+        val headers = mapOf("Cache-Control" to cacheControlFor(resolvedPath))
+        val body = if (isHead) {
+            try { stream.close() } catch (_: IOException) {}
+            ByteArrayInputStream(ByteArray(0))
+        } else if (BuildConfig.OFFLINE_ONLY && resolvedPath == "web/index.html") {
+            val html = stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val injected = BundledUiRouter.injectOfflineFlag(html)
+            ByteArrayInputStream(injected.toByteArray(Charsets.UTF_8))
+        } else {
+            stream
+        }
+        return WebResourceResponse(mime, encoding, 200, "OK", headers, body)
     }
 }

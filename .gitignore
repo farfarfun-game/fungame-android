@@ -9,5 +9,5 @@ app/src/main/res/xml/network_security_config.xml
 *.log
 .DS_Store
 .idea/
-app/src/offline/assets/
+app/src/bundled/assets/web/
 app/src/main/jniLibs/

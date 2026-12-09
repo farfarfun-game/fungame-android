@@ -74,12 +74,20 @@ class NavigationPolicyTest {
         assertEquals(NavDecision.BLOCK, p.decide("https://evil.test@id.farfarfun.com/login"))
     }
 
-    @Test fun offlineAssetOriginAllowedOnlyInOfflineMode() {
-        val onlinePolicy = NavigationPolicy(ServerAddress.parse("https://fungame.farfarfun.com")!!, offlineMode = false)
-        val offlinePolicy = NavigationPolicy(ServerAddress.parse("https://fungame.farfarfun.com")!!, offlineMode = true)
-        assertEquals(NavDecision.EXTERNAL, onlinePolicy.decide("https://appassets.androidplatform.net/offline"))
-        assertEquals(NavDecision.ALLOW, offlinePolicy.decide("https://appassets.androidplatform.net/offline"))
-        assertEquals(NavDecision.ALLOW, offlinePolicy.decide("https://appassets.androidplatform.net/wasm/fungame_core.wasm"))
-        assertEquals(NavDecision.EXTERNAL, offlinePolicy.decide("http://appassets.androidplatform.net/offline"))
+    @Test fun offlineOnlyAllowsOnlySameOriginAndBlocksCasdoorAndExternal() {
+        val p = NavigationPolicy(ServerAddress.parse("https://fungame.farfarfun.com")!!, offlineOnly = true)
+        assertEquals(NavDecision.ALLOW, p.decide("https://fungame.farfarfun.com/offline"))
+        assertEquals(NavDecision.ALLOW, p.decide("https://fungame.farfarfun.com:443/home"))
+        for (url in listOf(
+            "https://id.farfarfun.com/login/oauth/authorize?client_id=fungame",
+            "https://id.farfarfun.com/login",
+            "https://other.org/",
+            "http://fungame.farfarfun.com/offline",
+            "https://fungame.farfarfun.com:8443/offline",
+            "mailto:a@b.c",
+            "tel:123",
+        )) {
+            assertEquals(url, NavDecision.BLOCK, p.decide(url))
+        }
     }
 }

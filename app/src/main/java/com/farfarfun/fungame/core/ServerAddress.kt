@@ -10,6 +10,9 @@ data class ServerAddress(val scheme: String, val host: String, val port: Int, va
     /** 把端口补成协议默认值,用于来源比较。 */
     val effectivePort: Int get() = if (port != -1) port else defaultPort(scheme)
 
+    /** 规范化源（scheme://host[:port]，末尾不含斜杠）。 */
+    val origin: String get() = if (port != -1) "$scheme://$host:$port" else "$scheme://$host"
+
     companion object {
         private fun defaultPort(scheme: String) = if (scheme == "https") 443 else 80
 

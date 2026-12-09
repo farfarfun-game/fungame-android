@@ -74,15 +74,30 @@ android {
 
     flavorDimensions += "mode"
     productFlavors {
-        create("online") {
+        create("cloud") {
             dimension = "mode"
-            buildConfigField("boolean", "OFFLINE_MODE", "false")
+            buildConfigField("boolean", "BUNDLED_UI", "false")
+            buildConfigField("boolean", "OFFLINE_ONLY", "false")
+        }
+        create("bundled") {
+            dimension = "mode"
+            applicationIdSuffix = ".bundled"
+            versionNameSuffix = "-bundled"
+            buildConfigField("boolean", "BUNDLED_UI", "true")
+            buildConfigField("boolean", "OFFLINE_ONLY", "false")
         }
         create("offline") {
             dimension = "mode"
             applicationIdSuffix = ".offline"
             versionNameSuffix = "-offline"
-            buildConfigField("boolean", "OFFLINE_MODE", "true")
+            buildConfigField("boolean", "BUNDLED_UI", "true")
+            buildConfigField("boolean", "OFFLINE_ONLY", "true")
+        }
+    }
+
+    sourceSets {
+        getByName("offline") {
+            assets.srcDir("src/bundled/assets")
         }
     }
 
