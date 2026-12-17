@@ -38,18 +38,18 @@ jobs:
         run: |
           rm -rf app/src/bundled/assets/web
           mkdir -p app/src/bundled/assets/web
-          if curl -fsSL https://github.com/farfarfun-game/fungame-core-releases/releases/latest/download/fungame-web-dist.tar.gz \
-            -o "$RUNNER_TEMP/fungame-web-dist.tar.gz"; then
-            tar -xzf "$RUNNER_TEMP/fungame-web-dist.tar.gz" -C app/src/bundled/assets/web
-            echo "Unpacked bundled web-dist (shared by bundled & offline flavors):"
-            test -f app/src/bundled/assets/web/index.html
-            test -d app/src/bundled/assets/web/wasm
-            test -d app/src/bundled/assets/web/offline
-            ls -lh app/src/bundled/assets/web/ app/src/bundled/assets/web/wasm/ app/src/bundled/assets/web/offline/
+          if [[ "${GITHUB_REF_NAME}" == v* ]]; then
+            BASE_URL="https://github.com/farfarfun-game/fungame-core-releases/releases/download/${GITHUB_REF_NAME}"
           else
-            echo "::warning::fungame-web-dist.tar.gz not yet published in fungame-core-releases; writing fallback placeholder"
-            echo "<!doctype html><html><body><h1>FunGame Bundled UI Pending</h1></body></html>" > app/src/bundled/assets/web/index.html
+            BASE_URL="https://github.com/farfarfun-game/fungame-core-releases/releases/latest/download"
           fi
+          curl -fsSL "${BASE_URL}/fungame-web-dist.tar.gz" -o "$RUNNER_TEMP/fungame-web-dist.tar.gz"
+          tar -xzf "$RUNNER_TEMP/fungame-web-dist.tar.gz" -C app/src/bundled/assets/web
+          echo "Unpacked bundled web-dist (shared by bundled & offline flavors):"
+          test -f app/src/bundled/assets/web/index.html
+          test -d app/src/bundled/assets/web/wasm
+          test -d app/src/bundled/assets/web/offline
+          ls -lh app/src/bundled/assets/web/ app/src/bundled/assets/web/wasm/ app/src/bundled/assets/web/offline/
       - name: Build signed Cloud + Bundled + Offline Release APKs (or Debug fallback)
         env:
           KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
