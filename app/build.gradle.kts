@@ -63,8 +63,8 @@ android {
         minSdk = 24
         targetSdk = 35
         // 发版时由 CI 通过 -PappVersion=1.2.3 -PappVersionCode=10203 注入
-        versionCode = (findProperty("appVersionCode") as String?)?.toInt() ?: 1
-        versionName = (findProperty("appVersion") as String?) ?: "0.1.0"
+        versionCode = (findProperty("appVersionCode") as String?)?.toInt() ?: 195
+        versionName = (findProperty("appVersion") as String?) ?: "0.1.95"
         buildConfigField("String", "SERVER_ADDRESS", "\"$serverAddress\"")
     }
 
